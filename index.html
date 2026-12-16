@@ -143,7 +143,7 @@ const rpc=async(fn,args={})=>{const t0=Date.now(),r=await fetch(CFG.url+'/rest/v
 async function refresh(){if(cloud.on===false)return;try{const j=await rpc('lost_board');cloud.on=true;cloud.session=j.session;shareNote='';live=j.teams.map(x=>({id:x.id,name:x.name,room:x.room,solved:x.solved,hints:x.hints,end:x.done?1:0,total:x.total}))}catch{if(cloud.on==null)cloud.on='down';shareNote='No connection to the shared ranking right now. Playing still works; scores are sent when the connection is back.'}upd()}
 const fix=s=>{if(s&&s.solved&&s.v!=4){s.v=4;for(const k of['solved','hints','wrong','shown','ps'])for(const p in s[k]||{})if(!P[p])delete s[k][p];if(s.ps)delete s.ps.gate;if(!s.end){delete s.solved.gate;const n=R.findIndex(q=>q.pz.some(p=>!s.solved[p]));s.room=s.keys=n<0?2:n}}return s};
 /* an open or cached start page moves to the newest version by itself; a running game is never interrupted */
-const VER='20261216-1';
+const VER='20261216-2';
 async function newest(){if(cloud.on===false||view!='start'||$('#team')?.value||$('#lc')?.value)return;try{const r=await fetch('version.txt?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const v=(await r.text()).trim();if(!/^[\w-]{4,20}$/.test(v)||v==VER||view!='start'||$('#team')?.value||$('#lc')?.value)return;if(sessionStorage.getItem('vsi_ver')==v)return;sessionStorage.setItem('vsi_ver',v);location.replace(location.pathname+'?v='+v)}catch{}}
 setTimeout(newest,300);setInterval(()=>{if(!document.hidden)newest()},60000);
 const ready=cloud.on===false?Promise.resolve():refresh();
@@ -364,7 +364,7 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const id=ev.ta
  if(id=='cf'){const v=$('#cn').value.trim(),r=await admin('code',{code:v});$('#cm').textContent=r?'Saved. Use the new code from now on.':adm.err=='short'?'Use at least 8 letters or numbers.':'That did not work. Try again.'}
  if(id=='ff'&&cloud.on!==false){$('#fe').textContent='Checking…';adm={code:$('#fc').value.trim()};const ok=await admin('list');if(ok){adm.view=adm.data.session;dlg.close();show('fac')}else{$('#fe').textContent=adm.err=='code'?'That code is not right.':'No connection. Try again in a moment.';adm=null}}
  else if(id=='ff'){if($('#fc').value.trim().toUpperCase()=='MIDNIGHT'){dlg.close();show('fac')}else $('#fe').textContent='That code is not right.'}});
-dlg.addEventListener('close',()=>{quiet=Date.now()+400;open_=null;msg=['',''];if(view=='room')draw()});
+dlg.addEventListener('close',()=>{quiet=Date.now()+400;open_=null;msg=['',''];if(view=='room'){S?.end?show('end'):draw()}});
 const upd=()=>{const b=$('#bd');if(b)b.innerHTML=board(view=='fac');};
 
 /* ---------- boot ---------- */
