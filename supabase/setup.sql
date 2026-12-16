@@ -12,7 +12,7 @@
 --     delete from public.lost_settings;
 --
 --  Security: the tables have Row Level Security on without policies, so
---  a browser can't read them directly. Everything goes through the five
+--  a browser can't read them directly. Everything goes through the six
 --  functions at the end, which check the team or facilitator code.
 -- =====================================================================
 
@@ -45,9 +45,20 @@ create table if not exists public.lost_teams (
 );
 create unique index if not exists lost_teams_name_idx on public.lost_teams (session, lower(name));
 
+-- answers on the last screen, one row per sentence: m = milestone 2026, a = ambition 2027, f = feedback
+create table if not exists public.lost_notes (
+  id         uuid primary key,
+  team_id    uuid not null references public.lost_teams(id) on delete cascade,
+  kind       text not null check (kind in ('m','a','f')),
+  text       text not null check (char_length(text) between 1 and 400),
+  created_at timestamptz not null default now()
+);
+create index if not exists lost_notes_team_idx on public.lost_notes (team_id);
+
+alter table public.lost_notes    enable row level security;
 alter table public.lost_settings enable row level security;
 alter table public.lost_teams    enable row level security;
-revoke all on public.lost_settings, public.lost_teams from anon, authenticated;
+revoke all on public.lost_settings, public.lost_teams, public.lost_notes from anon, authenticated;
 
 -- ---------- helpers ----------
 create or replace function public._lost_norm(t text) returns text
@@ -79,6 +90,12 @@ $$;
 create or replace function public._lost_now() returns bigint
 language sql volatile set search_path = public as $$ select (extract(epoch from clock_timestamp()) * 1000)::bigint $$;
 
+create or replace function public._lost_notes(p_team uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'text', text) order by created_at), '[]'::jsonb)
+    from lost_notes where team_id = p_team
+$$;
+
 -- ---------- 1. public ranking of the current session (no codes) ----------
 create or replace function public.lost_board() returns jsonb
 language sql volatile security definer set search_path = public as $$
@@ -87,7 +104,7 @@ language sql volatile security definer set search_path = public as $$
     'session', (select session from lost_settings where id = 1),
     'teams', coalesce((select jsonb_agg(jsonb_build_object(
         'id', id, 'name', name, 'room', room, 'solved', solved, 'hints', hints,
-        'total', total_ms, 'done', finished_at is not null, 'pledge', pledge))
+        'total', total_ms, 'done', finished_at is not null))
       from lost_teams where session = (select session from lost_settings where id = 1)
         and started_at is not null), '[]'::jsonb))
 $$;
@@ -115,7 +132,8 @@ end $$;
 create or replace function public.lost_login(p_code text) returns jsonb
 language sql volatile security definer set search_path = public as $$
   select coalesce((select jsonb_build_object('id', id, 'name', name, 'session', session, 'rev', rev,
-      'state', state, 'now', _lost_now(), 'code', substr(code,1,3) || '-' || substr(code,4,3))
+      'state', state, 'now', _lost_now(), 'code', substr(code,1,3) || '-' || substr(code,4,3),
+      'notes', _lost_notes(id))
     from lost_teams where code = _lost_norm(p_code)), jsonb_build_object('error', 'code'))
 $$;
 
@@ -143,12 +161,12 @@ begin
     return jsonb_build_object('conflict', true, 'rev', t.rev, 'state', t.state, 'now', _lost_now());
   end if;
 
-  select count(*) into n from unnest(array['dash','dom','pipe','voice','bud','safe','gate']) k
+  select count(*) into n from unnest(array['dash','dom','pipe','voice','bud','safe']) k
     where jsonb_typeof(p_state->'solved') = 'object' and p_state->'solved' ? k;
   st := _lost_num(p_state->>'start'); en := _lost_num(p_state->>'end'); pn := least(_lost_num(p_state->>'pen'), 9999);
-  fin := n = 7 and st > 0 and en >= st;
+  fin := n = 6 and st > 0 and en >= st;
   update lost_teams set rev = rev + 1, state = p_state, solved = n,
-    room = least(_lost_num(p_state->>'room'), 3)::int,
+    room = least(_lost_num(p_state->>'room'), 2)::int,
     hints = _lost_sum(p_state->'hints'), wrong = _lost_sum(p_state->'wrong'), penalty_min = pn,
     started_at = case when st > 0 and st < 4102444800000 then to_timestamp(st / 1000.0) end,
     finished_at = case when fin then now() end,
@@ -158,7 +176,24 @@ begin
   return jsonb_build_object('ok', true, 'rev', t.rev + 1, 'now', _lost_now());
 end $$;
 
--- ---------- 5. facilitator ----------
+-- ---------- 5. one sentence on the last screen (an empty text removes it) ----------
+create or replace function public.lost_note(p_code text, p_id uuid, p_kind text, p_text text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare t uuid; v text := btrim(left(coalesce(p_text,''), 400));
+begin
+  select id into t from lost_teams where code = _lost_norm(p_code) for update;
+  if t is null then return jsonb_build_object('error', 'code'); end if;
+  if v = '' then
+    delete from lost_notes where id = p_id and team_id = t;
+    return jsonb_build_object('ok', true);
+  end if;
+  if p_kind is null or p_kind not in ('m','a','f') then return jsonb_build_object('error', 'kind'); end if;
+  if (select count(*) from lost_notes where team_id = t and kind = p_kind) >= 60 then return jsonb_build_object('error', 'full'); end if;
+  insert into lost_notes (id, team_id, kind, text, created_at) values (p_id, t, p_kind, v, clock_timestamp()) on conflict (id) do nothing;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- ---------- 6. facilitator ----------
 create or replace function public.lost_admin(p_code text, p_action text, p_data jsonb default '{}') returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
 declare v text;
@@ -180,7 +215,7 @@ begin
     'teams', coalesce((select jsonb_agg(jsonb_build_object(
         'id', id, 'session', session, 'name', name, 'code', substr(code,1,3) || '-' || substr(code,4,3),
         'room', room, 'solved', solved, 'hints', hints, 'wrong', wrong, 'pen', penalty_min,
-        'total', total_ms, 'done', finished_at is not null, 'pledge', pledge,
+        'total', total_ms, 'done', finished_at is not null, 'notes', _lost_notes(id),
         'started', started_at, 'finished', finished_at, 'seen', updated_at, 'start', state->'start',
         'times', state->'solved', 'phints', state->'hints', 'pwrong', state->'wrong', 'shown', state->'shown')
         order by created_at desc)
@@ -189,11 +224,11 @@ end $$;
 
 -- ---------- who may call what ----------
 revoke execute on function public._lost_norm(text), public._lost_num(text), public._lost_sum(jsonb),
-  public._lost_random(int), public._lost_is_admin(text), public._lost_now() from public, anon, authenticated;
+  public._lost_random(int), public._lost_is_admin(text), public._lost_now(), public._lost_notes(uuid) from public, anon, authenticated;
 revoke execute on function public.lost_board(), public.lost_start(text), public.lost_login(text),
-  public.lost_save(text,int,jsonb), public.lost_admin(text,text,jsonb) from public;
+  public.lost_save(text,int,jsonb), public.lost_note(text,uuid,text,text), public.lost_admin(text,text,jsonb) from public;
 grant execute on function public.lost_board(), public.lost_start(text), public.lost_login(text),
-  public.lost_save(text,int,jsonb), public.lost_admin(text,text,jsonb) to anon, authenticated;
+  public.lost_save(text,int,jsonb), public.lost_note(text,uuid,text,text), public.lost_admin(text,text,jsonb) to anon, authenticated;
 
 notify pgrst, 'reload schema';
 
