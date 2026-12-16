@@ -143,12 +143,12 @@ begin
     return jsonb_build_object('conflict', true, 'rev', t.rev, 'state', t.state, 'now', _lost_now());
   end if;
 
-  select count(*) into n from unnest(array['org','own','dash','dom','cdb','leg','bud','safe','agent','truth','pipe','voice','gate']) k
+  select count(*) into n from unnest(array['dash','dom','cdb','leg','bud','safe','agent','truth','pipe','voice','gate']) k
     where jsonb_typeof(p_state->'solved') = 'object' and p_state->'solved' ? k;
   st := _lost_num(p_state->>'start'); en := _lost_num(p_state->>'end'); pn := least(_lost_num(p_state->>'pen'), 9999);
-  fin := n = 13 and st > 0 and en >= st;
+  fin := n = 11 and st > 0 and en >= st;
   update lost_teams set rev = rev + 1, state = p_state, solved = n,
-    room = least(_lost_num(p_state->>'room'), 6)::int,
+    room = least(_lost_num(p_state->>'room'), 5)::int,
     hints = _lost_sum(p_state->'hints'), wrong = _lost_sum(p_state->'wrong'), penalty_min = pn,
     started_at = case when st > 0 and st < 4102444800000 then to_timestamp(st / 1000.0) end,
     finished_at = case when fin then now() end,
