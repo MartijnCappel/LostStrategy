@@ -91,6 +91,59 @@ const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return nul
 /* ---------- sound ---------- */
 let ac;const beep=(...f)=>{if(!snd)return;try{ac??=new AudioContext();f.forEach((h,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.11;o.type='triangle';o.frequency.value=h;g.gain.setValueAtTime(.09,t);g.gain.exponentialRampToValueAtTime(.001,t+.22);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.24)})}catch{}};
 
+/* ---------- object sounds, synthesised ---------- */
+let noiseB=null,bus=null,hov=null,hovT=0,quiet=0;
+const kit=(c,out)=>{if(!noiseB||noiseB.sampleRate!=c.sampleRate){noiseB=c.createBuffer(1,c.sampleRate*2,c.sampleRate);const d=noiseB.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+ const T=c.currentTime+.02,env=(t,d,v,a)=>{const g=c.createGain();g.gain.setValueAtTime(.0001,T+t);g.gain.linearRampToValueAtTime(v,T+t+a);g.gain.exponentialRampToValueAtTime(.0001,T+t+d);g.connect(out);return g};
+ return{o(t,d,f,v=.3,type='sine',to=f,a=.004){const o=c.createOscillator();o.type=type;o.frequency.setValueAtTime(f,T+t);if(to!=f)o.frequency.exponentialRampToValueAtTime(to,T+t+d);o.connect(env(t,d,v,a));o.start(T+t);o.stop(T+t+d+.02)},
+ n(t,d,f,v=.3,q=1,to=f,type='bandpass',a=.004){const s=c.createBufferSource(),b=c.createBiquadFilter();s.buffer=noiseB;b.type=type;b.Q.value=q;b.frequency.setValueAtTime(f,T+t);if(to!=f)b.frequency.exponentialRampToValueAtTime(to,T+t+d);s.connect(b).connect(env(t,d,v,a));s.start(T+t,Math.random());s.stop(T+t+d+.02)}}};
+const seq=(n,f)=>{for(let i=0;i<n;i++)f(i)};
+const knock=(k,t,f=180,v=.5)=>{k.o(t,.12,f,v,'sine',f*.6);k.n(t,.04,f*6,v*.6,1.5)};
+const clink=(k,t,f,v=.2,d=.4)=>[1,2.76,5.4].forEach((m,i)=>k.o(t,d/(i+1),f*m,v/(i+1)));
+const rustle=(k,t,d,v=.35)=>seq(Math.ceil(d/.06),i=>k.n(t+i*.06,.05+Math.random()*.06,3200+Math.random()*3500,v*(.5+Math.random()*.5),.8));
+const creak=(k,t,d,f)=>seq(Math.round(d/.035),i=>k.o(t+i*.035,.04,f*(1+.5*Math.sin(i/5))+Math.random()*12,.22,'sawtooth'));
+const SFX={
+ org:k=>{rustle(k,0,.25);knock(k,.32,420,.4);knock(k,.46,460,.4)},
+ own:k=>seq(2,r=>seq(12,i=>clink(k,r*.75+i*.042,i%2?1480:1180,.2,.12))),
+ guide:k=>{k.n(0,.4,300,.5,1.2,1300,'bandpass',.12);knock(k,.4,130,.6);clink(k,.4,540,.12,.25)},
+ charter:k=>{rustle(k,0,.5,.3);k.n(.05,.5,1800,.2,.7,4200,'bandpass',.2)},
+ dash:k=>{seq(5,i=>k.o(i*.1,.09,880,.22));k.o(.6,.45,620,.25,'square',590)},
+ dom:k=>seq(7,i=>knock(k,.5*(1-Math.pow(1-i/7,1.6)),620+i*45,.45)),
+ hand:k=>{knock(k,0,95,.8);k.n(.2,.16,2600,.35,.8,5200,'bandpass',.05);k.n(.42,.16,2600,.35,.8,5200,'bandpass',.05)},
+ radio:k=>{k.n(0,.9,900,.4,2,3200,'bandpass',.05);k.o(.1,.5,2300,.08,'sine',500);seq(5,i=>k.o(.5+i*.11,i%2?.05:.09,760,.2))},
+ cdb:k=>{k.o(0,.95,58,.3,'sawtooth',62,.1);seq(12,i=>{k.n(i*.07,.03,2200,.35,3);i%3||k.o(i*.07,.05,500+Math.random()*900,.12,'square')})},
+ plaque:k=>{clink(k,0,330,.35,1.1);k.n(0,.03,3000,.3)},
+ leg:k=>{seq(14,i=>k.n(Math.pow(i/14,.7)*.7,.02,2600,.6,2));k.o(.72,.3,150,.3,'sawtooth',140)},
+ note:k=>{seq(14,i=>k.n(i*.02,.025,2000+i*260,.5,1.5));rustle(k,.32,.15,.3)},
+ bud:k=>{[0,.28].forEach(t=>{knock(k,t,210,.8);k.n(t,.09,900,.4,1)})},
+ mins:k=>{seq(6,i=>k.n(i*.075+Math.random()*.02,.025,3400,.5,2));clink(k,.55,1750,.22,.5)},
+ safe:k=>{seq(8,i=>k.n(i*.065,.018,4200,.55,4));knock(k,.62,105,.8);clink(k,.62,390,.15,.3)},
+ memo:k=>{rustle(k,0,.2,.45);rustle(k,.32,.13,.45)},
+ agent:k=>seq(8,i=>{const f=320+Math.random()*900;k.o(i*.085,.075,f,.14,'square',f*(Math.random()>.5?1.5:.7))}),
+ truth:k=>{[261,329,392,523].forEach((f,i)=>k.o(i*.09,1,f,.16,'triangle',f,.1));k.o(.3,.7,1046,.06,'sine',2093,.2)},
+ lab:k=>{seq(7,i=>{const f=300+Math.random()*350;k.o(i*.08,.07,f,.3,'sine',f*2.3)});clink(k,.62,2100,.18,.5)},
+ arch:k=>{k.n(0,.28,240,.6,1,700,'bandpass',.1);seq(7,i=>k.n(.3+i*.045,.035,2400+i*150,.45,1.2));knock(k,.66,170,.4)},
+ pipe:k=>{knock(k,0,150,.5);clink(k,0,280,.2,.35);knock(k,.22,170,.5);k.n(.35,.7,5200,.4,.6,3000,'bandpass',.06)},
+ voice:k=>[[697,1209],[770,1336],[852,1477],[697,1477]].forEach((p,i)=>p.forEach(f=>k.o(i*.15,.12,f,.2))),
+ com:k=>{k.n(0,.1,1500,.4,1);clink(k,.12,1900,.25,.4);clink(k,.24,2500,.3,.7)},
+ ops:k=>{seq(7,i=>k.n(i*.05,.02,2800,.55,3));knock(k,.45,140,.8)},
+ prod:k=>seq(6,i=>k.n(i*.11,.09,i%2?3600:2700,.4,2.2,i%2?2700:3800,'bandpass',.03)),
+ it:k=>{seq(11,i=>k.n(i*.058+Math.random()*.02,.022,2200+Math.random()*1600,.5,2));k.o(.74,.14,440,.2);k.o(.86,.2,330,.2)},
+ keys:k=>seq(11,i=>clink(k,i*.065+Math.random()*.03,2000+Math.random()*2200,.16,.22)),
+ gate:k=>{creak(k,0,.8,95);k.o(.75,.6,62,.8,'sine',38);k.n(.75,.3,180,.5,.8)},
+ locked:k=>seq(5,i=>{knock(k,i*.085,260,.4);k.n(i*.085,.03,3000,.4,3)}),
+ door:k=>{k.n(0,.03,2600,.5,3);knock(k,.05,240,.4);creak(k,.12,.6,170)}
+};
+/* shorter sounds while working on a puzzle */
+const TAP={gate:k=>clink(k,0,1500,.2,.2),org:k=>rustle(k,0,.1),own:k=>k.n(0,.03,2400,.4,2),dash:k=>k.o(0,.08,880,.25),dom:k=>knock(k,0,680,.5),cdb:k=>{k.n(0,.04,2200,.5,3);k.o(.03,.07,760,.15,'square')},leg:k=>k.n(0,.03,2600,.6,2),bud:k=>knock(k,0,320,.5),agent:k=>k.o(0,.08,600,.15,'square',900),truth:k=>k.o(0,.18,523,.25,'triangle'),pipe:k=>{k.n(0,.07,1300,.4,3,2100);clink(k,.05,520,.14,.15)}};
+const VOL={"org":1.0,"own":1.0,"guide":1.0,"charter":1.06,"dash":1.0,"dom":1.0,"hand":1.0,"radio":0.97,"cdb":1.0,"plaque":1.0,"leg":1.0,"note":1.06,"bud":1.0,"mins":1.0,"safe":0.99,"memo":0.87,"agent":1.0,"truth":1.01,"lab":1.0,"arch":1.0,"pipe":1.0,"voice":1.0,"com":1.01,"ops":1.01,"prod":1.12,"it":0.99,"keys":0.98,"gate":0.99,"locked":1.0,"door":1.01};
+const audio=()=>{try{ac??=new AudioContext();if(ac.state=='suspended')ac.resume()}catch{}};
+const hush=()=>{if(bus&&ac){try{bus.gain.cancelScheduledValues(ac.currentTime);bus.gain.setTargetAtTime(0,ac.currentTime,.015)}catch{}}bus=null};
+const sfx=(id,v=1,set=SFX)=>{if(!snd||!ac||!set[id])return;try{hush();const g=ac.createGain();g.gain.value=v*(set==SFX?VOL[id]||1:1);g.connect(ac.destination);bus=g;set[id](kit(ac,g))}catch{}};
+const sid=o=>o=='door'&&!roomDone(S.room)?'locked':o;
+document.addEventListener('pointerdown',audio,true);document.addEventListener('keydown',audio,true);
+document.addEventListener('pointerover',ev=>{if(ev.pointerType!='mouse')return;const id=ev.target.closest?.('[data-o]')?.dataset.o||null;if(id==hov)return;hov=id;clearTimeout(hovT);if(!id||Date.now()<quiet)return;hovT=setTimeout(()=>{if(ac?.state=='running'&&Date.now()>quiet)sfx(sid(id),.4)},80)});
+
 /* ---------- content ---------- */
 const DOM=['Investments Processing','Investments Portfolio Management','Advice & Risk Management','Investments Self-Service','Financial Planning & Pensions','Data & AI'];
 const CARDS=[['D','Keep a separate priority list for IT, next to the one Business uses'],['A','Show a client whether she can afford to stop working at 62'],['R','Put a ready-made proposal on the adviser’s screen through Alfred'],['G','Have every change approved in the weekly Grid steering group'],['M','Publish one Golden Dataset that every team trusts'],['S','Keep the nightly run stable and renew the engine behind it'],['I','Hand finished software over to Business and close the ticket'],['E','Let a client arrange it on screen instead of by phone'],['T','Bring a foreign entity live on our platform and finish TAP'],['R','Report hours per department to the Grid office']];
@@ -278,7 +331,7 @@ function show(v){view=v;draw();scrollTo(0,0)}
 function draw(){
  top_.hidden=view!='room';
  if(view=='start'){setC(['#16324f','#0c1c2b','#ffd35c']);const old=S&&!S.end&&S.start&&!S.test;
-  app.innerHTML=`<section id="start"><div id="poster">${poster()}</div></section><section id="enter"><div class="wrap"><div><h1>The Lost Strategy</h1><p>It is 31 December 2026, 23:59. The strategy for 2027 has disappeared, and the new year can’t start without it. Search six rooms, win six keys and open the gate.</p><p><b>We survived 2026. But are we ready for 2027?</b></p></div><form id="tf" novalidate><label for="team">Team name</label><input id="team" maxlength="30" autocomplete="off" required><button class="go">Start the game</button><p class="err" id="te" role="alert"></p>${old?`<button type="button" data-g="resume">Continue as ${e(S.name)}</button>`:''}</form></div></section><section class="wrap"><h2>How it works</h2><div class="how" style="margin-top:14px"><div><h3>Search</h3><p>Tap objects in the room. Some hide evidence, others are puzzles. What you find stays next to the puzzles.</p></div><div><h3>Solve</h3><p>Each room has two puzzles. Solve both and the door opens. Share one screen, and keep pen and paper ready.</p></div><div><h3>Beat the clock</h3><p>You have 60 minutes. A wrong answer costs 30 seconds, a hint 2 minutes and a full solution 5 minutes.</p></div></div></section><section class="wrap"><h2>Teams</h2><div id="bd" style="margin-top:10px">${board()}</div><p><button type="button" data-g="fac">Facilitator</button></p></section>`}
+  app.innerHTML=`<section id="start"><div id="poster">${poster()}</div></section><section id="enter"><div class="wrap"><div><h1>The Lost Strategy</h1><p>It is 31 December 2026, 23:59. The strategy for 2027 has disappeared, and the new year can’t start without it. Search six rooms, win six keys and open the gate.</p><p><b>We survived 2026. But are we ready for 2027?</b></p></div><form id="tf" novalidate><label for="team">Team name</label><input id="team" maxlength="30" autocomplete="off" required><button class="go">Start the game</button><p class="err" id="te" role="alert"></p>${old?`<button type="button" data-g="resume">Continue as ${e(S.name)}</button>`:''}</form></div></section><section class="wrap"><h2>How it works</h2><div class="how" style="margin-top:14px"><div><h3>Search</h3><p>Tap objects in the room. Some hide evidence, others are puzzles. What you find stays next to the puzzles.</p></div><div><h3>Solve</h3><p>Each room has two puzzles. Solve both and the door opens. Share one screen, turn the sound on, and keep pen and paper ready.</p></div><div><h3>Beat the clock</h3><p>You have 60 minutes. A wrong answer costs 30 seconds, a hint 2 minutes and a full solution 5 minutes.</p></div></div></section><section class="wrap"><h2>Teams</h2><div id="bd" style="margin-top:10px">${board()}</div><p><button type="button" data-g="fac">Facilitator</button></p></section>`}
  if(view=='intro'){setC(['#16324f','#0c1c2b','#ffd35c']);app.innerHTML=`<div id="poster">${poster()}</div><section class="wrap" style="max-width:820px"><h2>Welcome, ${e(S.name)}</h2><div class="err2" style="margin:18px 0">SYSTEM ERROR: STRATEGY 2027 NOT FOUND<br>Six critical components missing.<br>Value Stream alignment incomplete.<br>Transition to 2027 blocked.</div><p>We said goodbye to the old Grid structure. Value Stream Investments was born. We ran international migrations, built AI solutions, wrestled with legacy, budgets and dependencies, and found out how hard real end-to-end teamwork is.</p><p>Somewhere along the way the strategy got lost. Each room holds a chapter of 2026 and one strategic key. The clock starts when you open the first door.</p><button class="go" data-g="begin">Open the first door</button></section>`}
  if(view=='room'){const i=S.room,q=R[i];setC(q.c);app.style.color=q.c[0]=='#bfe0e3'||i>4?'':'';
   app.innerHTML=`<div id="scene">${scene(i)}</div><section class="wrap" style="padding-top:8px"><ul id="objs">${[...q.cl,...q.pz].map(o=>{const p=P[o],ok=p?S.solved[o]:S.seen[o];return `<li><button type="button" data-o="${o}" class="${ok?'ok':''}">${p?p.o:CLUE[o][0]} <i>${p?(ok?'solved':'puzzle'):(ok?'found':'unexplored')}</i></button></li>`}).join('')}${i<6?`<li><button type="button" data-o="door" class="${roomDone(i)?'go':''}">${roomDone(i)?'Open the door':'The door <i>locked</i>'}</button></li>`:''}</ul><div class="room" style="margin-top:24px"><div><h2>${i<6?`Room ${i+1}: `:''}${q.n}</h2><p><b>${q.q}</b></p></div><p style="margin:0">${q.s}</p></div></section>`;tick()}
@@ -295,7 +348,7 @@ setInterval(tick,1000);
 /* ---------- dialogs ---------- */
 const shell=(t,b)=>`<div class="dh"><h2 id="dt" style="font-size:clamp(20px,3vw,28px)">${t}</h2><button type="button" data-x aria-label="Close">Close</button></div><div class="db">${b}</div>`;
 const pop=()=>{if(!dlg.open)dlg.showModal()};
-function openObj(o){msg=['',''];beep(330);if(o=='door')return openDoor();open_=o;if(CLUE[o]){S.seen[o]=1;save();dlg.innerHTML=shell(CLUE[o][0],`<div class="clue"><h3>${CLUE[o][1]}</h3>${CLUE[o][2]}</div><div class="bar"><button type="button" class="go" data-x>Keep this evidence</button></div>`);pop()}else{drawP();pop();dlg.scrollTop=0}}
+function openObj(o){msg=['',''];clearTimeout(hovT);audio();sfx(sid(o));if(o=='door')return openDoor();open_=o;if(CLUE[o]){S.seen[o]=1;save();dlg.innerHTML=shell(CLUE[o][0],`<div class="clue"><h3>${CLUE[o][1]}</h3>${CLUE[o][2]}</div><div class="bar"><button type="button" class="go" data-x>Keep this evidence</button></div>`);pop()}else{drawP();pop();dlg.scrollTop=0}}
 function drawP(){const o=open_,p=P[o],ok=S.solved[o],s=S.ps[o]??=p.init(),q=R[S.room],h=S.hints[o]||0,ac_=document.activeElement?.dataset?.a;
  const un=q.cl.filter(c=>!S.seen[c]).length;
  dlg.innerHTML=shell(p.t,ok?`<p style="font-size:18px"><b>Solved.</b></p><p>${e(p.sol)}</p><div class="bar"><button type="button" class="go" data-x>Back to the room</button></div>`:`<p>${p.in}</p><div id="pz">${p.html(s)}</div><div id="msg" role="status" class="${msg[1]}">${e(msg[0])}</div><div class="bar">${p.check?'<button type="button" class="go" data-c>Check answer</button>':''}${h<3?`<button type="button" data-h>Hint ${h+1} of 3 (+2 min)</button>`:`<button type="button" data-s>${S.sure==o?'Yes, solve it for us (+5 min)':'Show the solution (+5 min)'}</button>`}</div>${p.h.slice(0,h).map(x=>`<p class="hint">${x}</p>`).join('')}<div class="ev"><h3>Evidence from this room</h3>${un?`<p>${un==1?'One object':un+' objects'} in this room ${un==1?'is':'are'} still unexplored.</p>`:''}${q.cl.filter(c=>S.seen[c]).map(c=>`<details class="clue" open><summary>${CLUE[c][1]}</summary>${CLUE[c][2]}</details>`).join('')}</div>`);
@@ -310,13 +363,13 @@ const newRun=n=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-o],[data-g],[data-x],[data-a],[data-c],[data-h],[data-s],[data-del]');if(!b)return;const d=b.dataset;
  if('x'in d){dlg.close();return}
  if(d.o)return openObj(d.o);
- if(d.a!=null){const a=d.a.split(':'),p=P[open_],s=S.ps[open_];msg=['',''];if(a[0]=='set')s[a[1]]=a[2];else{const v=p.act(a,s);if(v!=null&&v!==undefined)return result(v)}beep(440);ls.set('vsi_run',S);return drawP()}
+ if(d.a!=null){const a=d.a.split(':'),p=P[open_],s=S.ps[open_];msg=['',''];if(a[0]=='set')s[a[1]]=a[2];else{const v=p.act(a,s);if(v!=null&&v!==undefined)return result(v)}TAP[open_]?sfx(open_,1,TAP):beep(440);ls.set('vsi_run',S);return drawP()}
  if('c'in d)return result(P[open_].check(S.ps[open_]));
  if('h'in d){S.hints[open_]=(S.hints[open_]||0)+1;S.pen+=HINT;msg=['',''];save();drawP();tick();return}
  if('s'in d){if(S.sure!=open_){S.sure=open_;return drawP()}S.pen+=SOLVE;return result(true)}
  if(d.del){const id=d.del;if(b.textContent!='Sure?'){b.textContent='Sure?';return}const all=ls.get('vsi_teams')||{};delete all[id];ls.set('vsi_teams',all);live=live.filter(x=>x.id!=id);if(db)db.doc('teams/'+id).delete().catch(()=>{shareNote='That team could not be removed.';upd()});return upd()}
  const[g,v]=(d.g||'').split(':');
- if(g=='snd'){snd=!snd;tick()}
+ if(g=='snd'){snd=!snd;snd||hush();tick()}
  if(g=='resume')show('room');
  if(g=='begin'){S.start=Date.now();save();beep(262,330,392);show('room')}
  if(g=='next'){dlg.close();S.room++;save();show('room')}
@@ -325,12 +378,12 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-o],[data
  if(g=='jump'){S=newRun('Test team');S.test=1;S.start=Date.now();S.room=+v;S.keys=+v;save();show('room')}
 });
 document.addEventListener('keydown',ev=>{if((ev.key=='Enter'||ev.key==' ')&&ev.target.matches?.('g[role=button]')){ev.preventDefault();ev.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))}else if(ev.key=='Enter'&&ev.target.matches?.('.word')){ev.preventDefault();result(P[open_].check(S.ps[open_]))}});
-document.addEventListener('input',ev=>{const f=ev.target.dataset?.f;if(f){S.ps[open_][f]=ev.target.value;ls.set('vsi_run',S)}});
+document.addEventListener('input',ev=>{const f=ev.target.dataset?.f;if(f){S.ps[open_][f]=ev.target.value;if(ev.target.tagName=='SELECT')sfx(open_,1,TAP);ls.set('vsi_run',S)}});
 document.addEventListener('submit',ev=>{ev.preventDefault();const id=ev.target.id;
  if(id=='tf'){const n=$('#team').value.trim().replace(/\s+/g,' ');if(n.length<2){$('#te').textContent='Enter a team name of at least 2 characters to start.';return $('#team').focus()}if(rows().some(x=>x.name.toLowerCase()==n.toLowerCase())){$('#te').textContent='That name is taken. Choose another one.';return}S=newRun(n);show('intro')}
  if(id=='pf'){S.pledge=$('#pl').value.trim();save();$('#pw').innerHTML=pledges()||(S.pledge?`<p>${e(S.pledge)}</p>`:'');ev.target.querySelector('button').textContent='Saved'}
  if(id=='ff'){if($('#fc').value.trim().toUpperCase()=='MIDNIGHT'){dlg.close();show('fac')}else $('#fe').textContent='That code is not right.'}});
-dlg.addEventListener('close',()=>{open_=null;msg=['',''];if(view=='room')draw()});
+dlg.addEventListener('close',()=>{quiet=Date.now()+400;open_=null;msg=['',''];if(view=='room')draw()});
 const upd=()=>{const b=$('#bd');if(b)b.innerHTML=board(view=='fac');const w=$('#pw');if(w)w.innerHTML=pledges()};
 
 /* ---------- boot ---------- */
