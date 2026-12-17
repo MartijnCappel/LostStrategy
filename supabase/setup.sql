@@ -107,7 +107,7 @@ language sql volatile security definer set search_path = public as $$
     'teams', coalesce((select jsonb_agg(jsonb_build_object(
         'id', t.id, 'name', t.name, 'room', t.room, 'solved', t.solved, 'start', t.state->'start',
         'done', t.finished_at is not null, 'out', t.timed_out)
-        || case when s.open then jsonb_build_object('hints', t.hints, 'wrong', t.wrong, 'total', t.total_ms) else '{}'::jsonb end)
+        || case when s.open then jsonb_build_object('hints', t.hints, 'wrong', t.wrong, 'shown', _lost_sum(t.state->'shown'), 'total', t.total_ms) else '{}'::jsonb end)
       from lost_teams t where t.session = s.session and t.started_at is not null), '[]'::jsonb))
   from s
 $$;
