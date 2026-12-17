@@ -45,6 +45,9 @@ create table if not exists public.lost_teams (
 );
 create unique index if not exists lost_teams_name_idx on public.lost_teams (session, lower(name));
 
+alter table public.lost_teams    add column if not exists timed_out boolean not null default false;
+alter table public.lost_settings add column if not exists revealed text;  -- session whose full results teams may see
+
 -- answers on the last screen, one row per sentence: m = milestone 2026, a = ambition 2027, f = feedback
 create table if not exists public.lost_notes (
   id         uuid primary key,
@@ -99,14 +102,14 @@ $$;
 -- ---------- 1. public ranking of the current session (no codes) ----------
 create or replace function public.lost_board() returns jsonb
 language sql volatile security definer set search_path = public as $$
-  select jsonb_build_object(
-    'now', _lost_now(),
-    'session', (select session from lost_settings where id = 1),
+  with s as (select session, coalesce(revealed = session, false) as open from lost_settings where id = 1)
+  select jsonb_build_object('now', _lost_now(), 'session', s.session, 'open', s.open,
     'teams', coalesce((select jsonb_agg(jsonb_build_object(
-        'id', id, 'name', name, 'room', room, 'solved', solved, 'hints', hints,
-        'total', total_ms, 'done', finished_at is not null))
-      from lost_teams where session = (select session from lost_settings where id = 1)
-        and started_at is not null), '[]'::jsonb))
+        'id', t.id, 'name', t.name, 'room', t.room, 'solved', t.solved, 'start', t.state->'start',
+        'done', t.finished_at is not null, 'out', t.timed_out)
+        || case when s.open then jsonb_build_object('hints', t.hints, 'wrong', t.wrong, 'total', t.total_ms) else '{}'::jsonb end)
+      from lost_teams t where t.session = s.session and t.started_at is not null), '[]'::jsonb))
+  from s
 $$;
 
 -- ---------- 2. a new team ----------
@@ -164,13 +167,14 @@ begin
   select count(*) into n from unnest(array['dash','dom','pipe','voice','bud','safe']) k
     where jsonb_typeof(p_state->'solved') = 'object' and p_state->'solved' ? k;
   st := _lost_num(p_state->>'start'); en := _lost_num(p_state->>'end'); pn := least(_lost_num(p_state->>'pen'), 9999);
-  fin := n = 6 and st > 0 and en >= st;
+  fin := (n = 6 or _lost_num(p_state->>'out') = 1) and st > 0 and en >= st;
   update lost_teams set rev = rev + 1, state = p_state, solved = n,
     room = least(_lost_num(p_state->>'room'), 2)::int,
     hints = _lost_sum(p_state->'hints'), wrong = _lost_sum(p_state->'wrong'), penalty_min = pn,
     started_at = case when st > 0 and st < 4102444800000 then to_timestamp(st / 1000.0) end,
     finished_at = case when fin then now() end,
-    total_ms = case when fin then (en - st + pn * 60000)::bigint end,
+    timed_out = fin and _lost_num(p_state->>'out') = 1,
+    total_ms = case when fin then (en - st)::bigint end,
     pledge = left(coalesce(p_state->>'pledge',''), 160), updated_at = now()
     where id = t.id;
   return jsonb_build_object('ok', true, 'rev', t.rev + 1, 'now', _lost_now());
@@ -205,6 +209,10 @@ begin
     v := btrim(left(coalesce(p_data->>'name',''), 60));
     if v = '' then return jsonb_build_object('error', 'name'); end if;
     update lost_settings set session = v where id = 1;
+  elsif p_action = 'open' then
+    update lost_settings set revealed = session where id = 1;
+  elsif p_action = 'hide' then
+    update lost_settings set revealed = null where id = 1;
   elsif p_action = 'code' then
     v := _lost_norm(p_data->>'code');
     if char_length(v) < 8 then return jsonb_build_object('error', 'short'); end if;
@@ -212,10 +220,11 @@ begin
   end if;
   return jsonb_build_object('now', _lost_now(),
     'session', (select session from lost_settings where id = 1),
+    'open', (select coalesce(revealed = session, false) from lost_settings where id = 1),
     'teams', coalesce((select jsonb_agg(jsonb_build_object(
         'id', id, 'session', session, 'name', name, 'code', substr(code,1,3) || '-' || substr(code,4,3),
         'room', room, 'solved', solved, 'hints', hints, 'wrong', wrong, 'pen', penalty_min,
-        'total', total_ms, 'done', finished_at is not null, 'notes', _lost_notes(id),
+        'total', total_ms, 'done', finished_at is not null, 'out', timed_out, 'notes', _lost_notes(id),
         'started', started_at, 'finished', finished_at, 'seen', updated_at, 'start', state->'start',
         'times', state->'solved', 'phints', state->'hints', 'pwrong', state->'wrong', 'shown', state->'shown')
         order by created_at desc)
